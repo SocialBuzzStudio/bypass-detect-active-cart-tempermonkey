@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Test detekcji nieaktywnej karty</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    background: #0f1115;
+    color: #e6e6e6;
+    line-height: 1.5;
+    padding: 24px;
+  }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 20px; color: #9aa4b2; font-size: 14px; }
+  .verdict {
+    padding: 18px 20px;
+    border-radius: 12px;
+    font-size: 18px;
+    font-weight: 700;
+    margin-bottom: 20px;
+    transition: background .2s, color .2s;
+  }
+  .verdict.ok { background: #11331f; color: #5df2a0; border: 1px solid #1f6b40; }
+  .verdict.bad { background: #3a1414; color: #ff7b7b; border: 1px solid #7a2222; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+  .card {
+    background: #171a21;
+    border: 1px solid #242a35;
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .card .label { font-size: 12px; color: #8b94a3; text-transform: uppercase; letter-spacing: .04em; }
+  .card .value { font-size: 16px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .value.green { color: #5df2a0; }
+  .value.red { color: #ff7b7b; }
+  .hint { background: #15181f; border: 1px solid #242a35; border-radius: 10px; padding: 14px 16px; margin-bottom: 20px; font-size: 14px; color: #b8c0cc; }
+  code { background: #20242e; padding: 1px 6px; border-radius: 5px; font-size: 13px; }
+  #log {
+    background: #0b0d11;
+    border: 1px solid #242a35;
+    border-radius: 10px;
+    padding: 12px;
+    height: 220px;
+    overflow: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    white-space: pre-wrap;
+  }
+  .btn { margin-top: 12px; background: #2a2f3a; color: #e6e6e6; border: 1px solid #3a4150; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 13px; }
+  .btn:hover { background: #333a47; }
+</style>
+</head>
+<body>
+  <h1>Test detekcji nieaktywnej karty</h1>
+  <p class="sub">Przelacz sie na inna karte / inne okno na ~2 sekundy i wroc. Obserwuj werdykt i licznik wykryc.</p>
+
+  <div id="verdict" class="verdict ok">Karta widziana jako AKTYWNA</div>
+
+  <div class="grid">
+    <div class="card"><div class="label">document.hasFocus()</div><div class="value" id="v-focus">-</div></div>
+    <div class="card"><div class="label">document.hidden</div><div class="value" id="v-hidden">-</div></div>
+    <div class="card"><div class="label">visibilityState</div><div class="value" id="v-vis">-</div></div>
+    <div class="card"><div class="label">webkitVisibilityState</div><div class="value" id="v-wvis">-</div></div>
+    <div class="card"><div class="label">Wykryto przejsc w tlo</div><div class="value" id="v-count">0</div></div>
+  </div>
+
+  <div class="hint">
+    Strona probuje wykryc nieaktywnosc 5 metodami naraz:
+    <code>addEventListener('visibilitychange')</code>,
+    <code>addEventListener('blur')</code> na window,
+    <code>window.onblur=</code>,
+    <code>document.onvisibilitychange=</code>,
+    <code>addEventListener('pagehide')</code>.<br />
+    Bez skryptu: po powrocie zobaczysz wpisy w logu i rosnacy licznik.
+    Ze skryptem Tampermonkey: licznik zostaje na <b>0</b>, a wartosci powyzej nie zmieniaja sie.
+    <button class="btn" id="clear">Wyczysc log</button>
+  </div>
+
+  <div id="log"></div>
+
+<script>
+(function () {
+  var logEl = document.getElementById('log');
+  var countEl = document.getElementById('v-count');
+  var verdictEl = document.getElementById('verdict');
+  var detections = 0;
+
+  function stamp() {
+    var d = new Date();
+    return d.toLocaleTimeString() + '.' + String(d.getMilliseconds()).padStart(3, '0');
+  }
+  function logLine(msg) {
+    logEl.textContent += '[' + stamp() + '] ' + msg + '\n';
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  function flagDetection(source) {
+    detections++;
+    countEl.textContent = String(detections);
+    countEl.className = 'value red';
+    verdictEl.textContent = 'WYKRYTO przejscie karty w tlo! (zrodlo: ' + source + ')';
+    verdictEl.className = 'verdict bad';
+    logLine('WYKRYCIE przez: ' + source);
+  }
+
+  function setVal(id, val, goodWhen) {
+    var el = document.getElementById(id);
+    el.textContent = String(val);
+    el.className = 'value ' + (val === goodWhen ? 'green' : 'red');
+  }
+
+  function refresh() {
+    var hasFocus = document.hasFocus();
+    var hidden = document.hidden;
+    var vis = document.visibilityState;
+    var wvis = (typeof document.webkitVisibilityState !== 'undefined')
+      ? document.webkitVisibilityState : 'brak';
+    setVal('v-focus', hasFocus, true);
+    setVal('v-hidden', hidden, false);
+    setVal('v-vis', vis, 'visible');
+    setVal('v-wvis', wvis === 'brak' ? 'brak' : wvis, wvis === 'brak' ? 'brak' : 'visible');
+  }
+
+  // Metoda 1: standardowy visibilitychange
+  document.addEventListener('visibilitychange', function () {
+    refresh();
+    if (document.hidden || document.visibilityState !== 'visible') {
+      flagDetection("addEventListener('visibilitychange')");
+    }
+  });
+
+  // Metoda 2: blur na window przez addEventListener
+  window.addEventListener('blur', function () {
+    flagDetection("addEventListener('blur')");
+  });
+  window.addEventListener('focus', refresh);
+
+  // Metoda 3: bezposredni handler window.onblur
+  window.onblur = function () {
+    flagDetection('window.onblur =');
+  };
+
+  // Metoda 4: bezposredni handler document.onvisibilitychange
+  document.onvisibilitychange = function () {
+    if (document.hidden) flagDetection('document.onvisibilitychange =');
+  };
+
+  // Metoda 5: pagehide
+  window.addEventListener('pagehide', function () {
+    flagDetection("addEventListener('pagehide')");
+  });
+
+  document.getElementById('clear').addEventListener('click', function () {
+    logEl.textContent = '';
+    detections = 0;
+    countEl.textContent = '0';
+    countEl.className = 'value';
+    verdictEl.textContent = 'Karta widziana jako AKTYWNA';
+    verdictEl.className = 'verdict ok';
+  });
+
+  refresh();
+  setInterval(refresh, 500);
+  logLine('Start. Przelacz karte i wroc, aby przetestowac detekcje.');
+})();
+</script>
+</body>
+</html>
